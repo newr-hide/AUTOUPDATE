@@ -1,0 +1,56 @@
+Sub UpdateAllFiles_Safe()
+    Dim ws As Worksheet
+    Dim lastRow As Long
+    Dim filePath As String
+    Dim wb As Workbook
+    Dim conn As WorkbookConnection
+    Dim i As Long
+    
+    Set ws = ThisWorkbook.Sheets(1)
+    lastRow = ws.Cells(ws.Rows.Count, "A").End(xlUp).Row
+    
+    Application.ScreenUpdating = False
+    Application.DisplayAlerts = False
+    
+    For i = 1 To lastRow
+        filePath = Trim(ws.Cells(i, 1).Value)
+        
+        If filePath <> "" And Dir(filePath) <> "" Then
+            On Error Resume Next
+            Set wb = Workbooks.Open(Filename:=filePath)
+            
+            If Err.Number = 0 Then
+                ' ВАЖНО: выключаем фоновое обновление для ВСЕХ запросов в этом файле.
+                ' Это заставит Excel ждать окончания загрузки перед продолжением макроса.
+                For Each conn In wb.Connections
+                    If conn.Type = 1 Or conn.Type = 2 Then ' 1=ODBC, 2=OLEDB (Power Query)
+                        If conn.OLEDBConnection.BackgroundQuery = True Then
+                            conn.OLEDBConnection.BackgroundQuery = False
+                        End If
+                    End If
+                Next conn
+                
+                ' Теперь RefreshAll будет ждать полного завершения
+                wb.RefreshAll
+                
+                ' Небольшая страховка, чтобы интерфейс успел отрисоваться
+                DoEvents
+                
+                ws.Cells(i, 3).Value = "Готово"
+                
+                wb.Close SaveChanges:=True
+                Set wb = Nothing
+            Else
+                ws.Cells(i, 2).Value = "Ошибка открытия"
+                Err.Clear
+            End If
+            On Error GoTo 0
+        Else
+            ws.Cells(i, 2).Value = "Файл не найден"
+        End If
+    Next i
+    
+    Application.ScreenUpdating = True
+    Application.DisplayAlerts = True
+    MsgBox "Обновление завершено!", vbInformation
+End Sub
